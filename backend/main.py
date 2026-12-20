@@ -1715,30 +1715,99 @@ def aws_relief_recommendations():
         "collection_points": points
     }
 
-    lambda_url = os.environ.get(
-        "RELIEFNET_LAMBDA_URL",
-        "http://127.0.0.1:3001/recommendations"
-    )
+    lambda_url = os.environ.get("RELIEFNET_LAMBDA_URL", "").strip()
 
-    req = Request(
-        lambda_url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-
-    try:
-        with urlopen(req, timeout=20) as response:
-            return json.loads(response.read().decode("utf-8"))
-
-    except HTTPError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Lambda returned HTTP {exc.code}"
+    if lambda_url:
+        req = Request(
+            lambda_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST"
         )
 
-    except URLError as exc:
+        try:
+            with urlopen(req, timeout=20) as response:
+                result = json.loads(response.read().decode("utf-8"))
+                if not isinstance(result, dict):
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Invalid JSON response from AWS Lambda"
+                    )
+                result.setdefault("engine", "aws_lambda")
+                return result
+
+        except HTTPError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"AWS Lambda returned HTTP {exc.code}"
+            )
+
+        except URLError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Could not connect to AWS Lambda: {exc.reason}"
+            )
+
+        except json.JSONDecodeError:
+            raise HTTPException(
+                status_code=502,
+                detail="Invalid JSON response from AWS Lambda"
+            )
+
+    # In-process fallback using aws/src/app.py when RELIEFNET_LAMBDA_URL is not configured.
+    import importlib.util
+
+    lambda_module_path = BASE_DIR.parent / "aws" / "src" / "app.py"
+    if not lambda_module_path.exists():
         raise HTTPException(
-            status_code=502,
-            detail=f"Could not connect to local Lambda: {exc.reason}"
+            status_code=500,
+            detail="Allocation engine module not found"
+        )
+
+    spec = importlib.util.spec_from_file_location(
+        "reliefnet_aws_lambda",
+        str(lambda_module_path)
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    try:
+        lambda_resp = module.lambda_handler(payload, None)
+        if not isinstance(lambda_resp, dict) or "statusCode" not in lambda_resp:
+            raise HTTPException(
+                status_code=502,
+                detail="Invalid response from in-process allocation engine"
+            )
+
+        status_code = lambda_resp.get("statusCode")
+        body = lambda_resp.get("body", "{}")
+        parsed = json.loads(body) if isinstance(body, str) else body
+
+        if status_code != 200:
+            error_msg = (
+                parsed.get("error")
+                if isinstance(parsed, dict)
+                else "Allocation engine error"
+            )
+            raise HTTPException(
+                status_code=502,
+                detail=f"In-process allocation engine error: {error_msg}"
+            )
+
+        if not isinstance(parsed, dict):
+            raise HTTPException(
+                status_code=502,
+                detail="Invalid body format from in-process allocation engine"
+            )
+
+        parsed["engine"] = "in_process_fallback"
+        return parsed
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"In-process allocation engine failed: {str(exc)}"
         )

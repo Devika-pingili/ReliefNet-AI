@@ -686,7 +686,9 @@ function App() {
                     </h3>
                   </div>
                   <p className="text-sm text-slate-500 mt-2">
-                    AWS Lambda-powered recommendations for priority-based relief allocation.
+                    {allocationData?.engine === "aws_lambda"
+                      ? "AWS Lambda-powered recommendations for priority-based relief allocation."
+                      : "In-process ReliefNet allocation engine recommendations for priority-based relief allocation."}
                   </p>
                 </div>
 
@@ -734,7 +736,7 @@ function App() {
                   </p>
                   <p className="mt-1">{allocationError}</p>
                   <p className="mt-2 text-xs">
-                    Check that FastAPI and the local SAM API are running.
+                    Unable to load allocation recommendations right now. Please try refreshing.
                   </p>
                 </div>
               )}

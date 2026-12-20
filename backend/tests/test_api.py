@@ -782,3 +782,114 @@ def test_forecast_random_forest_with_sufficient_history(client):
         isinstance(day["predicted_demand"], int) and day["predicted_demand"] >= 0
         for day in blankets["forecast"]
     )
+
+
+# ==================================================
+# ALLOCATION RECOMMENDATIONS & LAMBDA FALLBACK TESTS
+# ==================================================
+
+def test_recommendations_in_process_fallback_empty_pending(client, monkeypatch):
+
+    monkeypatch.delenv("RELIEFNET_LAMBDA_URL", raising=False)
+    res = client.get("/aws/relief-recommendations")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["engine"] == "in_process_fallback"
+    assert data["total_pending_requests"] == 0
+    assert data["recommended"] == 0
+    assert data["insufficient_stock"] == 0
+    assert data["recommendations"] == []
+
+
+def test_recommendations_in_process_fallback_with_pending_and_insufficient(client, monkeypatch):
+
+    monkeypatch.delenv("RELIEFNET_LAMBDA_URL", raising=False)
+
+    # 1) Request within available stock
+    r1 = client.post(
+        "/requests",
+        json={
+            "shelter": "Rec Shelter A",
+            "item": "Blankets",
+            "quantity": 20,
+            "urgency": "Critical",
+        },
+    )
+    assert r1.status_code == 200
+
+    # 2) Request exceeding all available stock
+    r2 = client.post(
+        "/requests",
+        json={
+            "shelter": "Rec Shelter B",
+            "item": "Sweaters",
+            "quantity": 999999,
+            "urgency": "High",
+        },
+    )
+    assert r2.status_code == 200
+
+    res = client.get("/aws/relief-recommendations")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["engine"] == "in_process_fallback"
+    assert data["total_pending_requests"] == 2
+    assert data["recommended"] == 1
+    assert data["insufficient_stock"] == 1
+    assert len(data["recommendations"]) == 2
+
+
+def test_recommendations_configured_remote_lambda(client, monkeypatch):
+
+    import io
+    import json
+    import urllib.request
+
+    monkeypatch.setenv("RELIEFNET_LAMBDA_URL", "https://example.lambda.local/rec")
+
+    class FakeResponse(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=20):
+        payload = {
+            "total_pending_requests": 0,
+            "recommended": 0,
+            "insufficient_stock": 0,
+            "recommendations": [],
+        }
+        return FakeResponse(json.dumps(payload).encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    res = client.get("/aws/relief-recommendations")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["engine"] == "aws_lambda"
+    assert data["total_pending_requests"] == 0
+
+
+def test_recommendations_invalid_remote_lambda_response(client, monkeypatch):
+
+    import io
+    import urllib.request
+
+    monkeypatch.setenv("RELIEFNET_LAMBDA_URL", "https://example.lambda.local/rec")
+
+    class FakeBadResponse(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=20):
+        return FakeBadResponse(b"not-valid-json")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    res = client.get("/aws/relief-recommendations")
+    assert res.status_code == 502
