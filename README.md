@@ -1,4 +1,4 @@
-﻿# ReliefNet AI – Winter Relief Network
+# ReliefNet AI – Winter Relief Network
 
 **ReliefNet AI** is an intelligent disaster and winter-relief management platform that connects relief inventory, shelter requests, collection points, and volunteer deliveries through a unified operational dashboard.
 
@@ -214,3 +214,28 @@ ReliefNet AI currently includes a working React frontend, FastAPI backend, SQLit
 - Local AWS SAM Lambda integration: **Tested successfully**
 
 **ReliefNet AI – Connecting resources, volunteers, and communities when they need help most.**
+
+---
+
+## Free Cloud Deployment (Render + Vercel)
+
+### 1. Backend on Render (Free Tier)
+1. Push this repository to GitHub.
+2. In Render, create a **New Blueprint** (uses `render.yaml`) or a **New Web Service** pointing to `backend/`:
+   - **Build Command**: `pip install -r requirements.txt`
+   - **Start Command**: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+3. Set environment variables on Render:
+   - `FRONTEND_URL`: Your deployed Vercel URL (e.g. `https://reliefnet-ai.vercel.app`)
+   - `RELIEFNET_DB_PATH`: `/tmp/reliefnet.db` (or omit to use the default local path)
+
+> **SQLite Persistence Limitation**: Render's free tier uses an ephemeral filesystem. Any data written to SQLite (`reliefnet.db`) will reset when the service restarts or redeploys.
+
+### 2. Frontend on Vercel (Free Tier)
+1. Import this repository in Vercel and set the **Root Directory** to `frontend`.
+2. Set the environment variable:
+   - `VITE_API_URL`: Your deployed Render backend URL (e.g. `https://reliefnet-ai-backend.onrender.com`)
+3. Deploy.
+
+### 3. Optional Local AWS SAM Lambda Service
+- The Allocation Intelligence panel can optionally connect to a local AWS SAM Lambda service (`127.0.0.1:3001`) during local development.
+- In cloud deployments without a configured Lambda endpoint, the dashboard handles the unavailable service gracefully without crashing.
