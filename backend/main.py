@@ -1359,6 +1359,101 @@ def build_forecast_features(values, current_index):
     ]
 
 
+URGENCY_WEIGHTS = {
+    "Critical": 1.5,
+    "High": 1.25,
+    "Normal": 1.0,
+    "Low": 0.75,
+}
+
+
+def build_cold_start_forecast(conn, item, history_days, days_with_requests):
+
+    pending_rows = conn.execute("""
+        SELECT quantity, urgency
+        FROM shelter_requests
+        WHERE item = ?
+        AND status = 'Pending'
+    """, (item,)).fetchall()
+
+    recent_demand = conn.execute("""
+        SELECT COALESCE(SUM(quantity), 0) AS total
+        FROM shelter_requests
+        WHERE item = ?
+        AND status != 'Cancelled'
+    """, (item,)).fetchone()["total"]
+
+    available_inventory = conn.execute("""
+        SELECT COALESCE(SUM(quantity), 0) AS total
+        FROM inventory
+        WHERE item = ?
+    """, (item,)).fetchone()["total"]
+
+    pending_units = sum(row["quantity"] for row in pending_rows)
+    weighted_pending = sum(
+        row["quantity"] * URGENCY_WEIGHTS.get(row["urgency"], 1.0)
+        for row in pending_rows
+    )
+
+    if weighted_pending == 0 and recent_demand == 0:
+        return {
+            "item": item,
+            "status": "insufficient_history",
+            "forecast_method": "cold_start_baseline",
+            "model": "ColdStartBaseline",
+            "confidence": "low",
+            "history_days": history_days,
+            "days_with_requests": days_with_requests,
+            "minimum_history_days": 21,
+            "available_inventory": available_inventory,
+            "forecast_days": 7,
+            "forecast": [],
+            "total_predicted_demand": 0,
+            "message": "No pending or historical request data available to estimate demand.",
+            "explanation": (
+                "No pending or historical requests exist for this item. "
+                "Unable to estimate demand without inventing values."
+            ),
+        }
+
+    daily_from_pending = weighted_pending / 7.0
+    daily_from_history = (recent_demand / max(1, history_days)) if history_days > 0 else 0.0
+    base_daily = max(1, round(max(daily_from_pending, daily_from_history)))
+
+    today = date.today()
+    forecast_results = [
+        {
+            "date": (today + timedelta(days=day)).isoformat(),
+            "predicted_demand": base_daily,
+        }
+        for day in range(1, 8)
+    ]
+
+    confidence = "medium" if (days_with_requests >= 3 or len(pending_rows) >= 2) else "low"
+    explanation = (
+        f"Cold-start baseline estimate derived from {len(pending_rows)} pending request(s) "
+        f"({pending_units} units), {recent_demand} recent requested unit(s), and "
+        f"{available_inventory} unit(s) in stock. Not a trained ML prediction."
+    )
+
+    return {
+        "item": item,
+        "status": "forecast_available",
+        "forecast_method": "cold_start_baseline",
+        "model": "ColdStartBaseline",
+        "confidence": confidence,
+        "history_days": history_days,
+        "days_with_requests": days_with_requests,
+        "minimum_history_days": 21,
+        "available_inventory": available_inventory,
+        "forecast_days": 7,
+        "forecast": forecast_results,
+        "total_predicted_demand": sum(x["predicted_demand"] for x in forecast_results),
+        "message": explanation,
+        "explanation": explanation,
+    }
+
+
 @app.get("/forecast/demand")
 def forecast_demand():
 
@@ -1381,14 +1476,7 @@ def forecast_demand():
 
         if not rows:
 
-            results.append({
-                "item": item,
-                "status": "insufficient_history",
-                "history_days": 0,
-                "days_with_requests": 0,
-                "minimum_history_days": 21,
-                "message": "No historical request data available."
-            })
+            results.append(build_cold_start_forecast(conn, item, 0, 0))
 
             continue
 
@@ -1431,17 +1519,7 @@ def forecast_demand():
 
         if history_days < 21 or days_with_requests < 5:
 
-            results.append({
-                "item": item,
-                "status": "insufficient_history",
-                "history_days": history_days,
-                "days_with_requests": days_with_requests,
-                "minimum_history_days": 21,
-                "message": (
-                    "At least 21 calendar days of history "
-                    "and 5 days containing requests are required."
-                )
-            })
+            results.append(build_cold_start_forecast(conn, item, history_days, days_with_requests))
 
             continue
 
@@ -1464,15 +1542,7 @@ def forecast_demand():
 
         if len(samples) < 14:
 
-            results.append({
-                "item": item,
-                "status": "insufficient_history",
-                "history_days": history_days,
-                "days_with_requests": days_with_requests,
-                "training_samples": len(samples),
-                "minimum_training_samples": 14,
-                "message": "Not enough training samples."
-            })
+            results.append(build_cold_start_forecast(conn, item, history_days, days_with_requests))
 
             continue
 
@@ -1544,11 +1614,20 @@ def forecast_demand():
                 "predicted_demand": predicted
             })
 
+        rf_confidence = "high" if mae <= 10 else "medium"
+        rf_explanation = (
+            f"Trained RandomForestRegressor on {len(samples)} daily samples "
+            f"across {history_days} calendar days (validation MAE: {round(mae, 2)} units)."
+        )
+
         results.append({
             "item": item,
-            "status": "success",
+            "status": "forecast_available",
+            "forecast_method": "random_forest",
+            "confidence": rf_confidence,
             "history_days": history_days,
             "days_with_requests": days_with_requests,
+            "minimum_history_days": 21,
             "training_samples": len(samples),
             "model": "RandomForestRegressor",
             "validation_mae": round(mae, 2),
@@ -1557,7 +1636,9 @@ def forecast_demand():
             "total_predicted_demand": sum(
                 x["predicted_demand"]
                 for x in forecast_results
-            )
+            ),
+            "message": rf_explanation,
+            "explanation": rf_explanation,
         })
 
     conn.close()

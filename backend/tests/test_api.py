@@ -693,3 +693,92 @@ def test_volunteer_stats_reflect_actual_deliveries(client):
     vols2 = {v["name"]: v for v in vol_res2.json()}
     assert vols2["Test_Volunteer_Stats"]["total_deliveries"] == 1
     assert vols2["Test_Volunteer_Stats"]["completed_deliveries"] == 1
+
+
+# ==================================================
+# AI DEMAND FORECASTING TESTS
+# ==================================================
+
+def test_forecast_empty_requests_returns_insufficient_history(client):
+
+    res = client.get("/forecast/demand")
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["forecast_results"]) == 3
+
+    for entry in data["forecast_results"]:
+        assert entry["status"] == "insufficient_history"
+        assert entry["forecast_method"] == "cold_start_baseline"
+        assert entry["forecast"] == []
+        assert entry["total_predicted_demand"] == 0
+
+
+def test_forecast_cold_start_baseline_with_pending_request(client):
+
+    created = client.post(
+        "/requests",
+        json={
+            "shelter": "Cold Start Shelter",
+            "item": "Blankets",
+            "quantity": 35,
+            "urgency": "Critical",
+        },
+    )
+    assert created.status_code == 200
+
+    res = client.get("/forecast/demand")
+    assert res.status_code == 200
+    results = {r["item"]: r for r in res.json()["forecast_results"]}
+
+    blankets = results["Blankets"]
+    assert blankets["status"] == "forecast_available"
+    assert blankets["forecast_method"] == "cold_start_baseline"
+    assert blankets["confidence"] in {"low", "medium"}
+    assert len(blankets["forecast"]) == 7
+    assert all(
+        isinstance(day["predicted_demand"], int) and day["predicted_demand"] >= 0
+        for day in blankets["forecast"]
+    )
+    assert blankets["total_predicted_demand"] > 0
+
+    # Other items with no requests remain insufficient_history
+    assert results["Winter Jackets"]["status"] == "insufficient_history"
+    assert results["Sweaters"]["status"] == "insufficient_history"
+
+
+def test_forecast_random_forest_with_sufficient_history(client):
+
+    from datetime import date, timedelta
+
+    conn = main.get_db()
+    try:
+        base_date = date.today() - timedelta(days=25)
+        for day_offset in range(25):
+            req_date = (base_date + timedelta(days=day_offset)).isoformat() + "T10:00:00+00:00"
+            conn.execute(
+                """
+                INSERT INTO shelter_requests
+                (shelter, item, quantity, urgency, latitude, longitude, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, NULL, NULL, 'Pending', ?, ?)
+                """,
+                ("RF Shelter", "Blankets", 20 + (day_offset % 5) * 3, "Normal", req_date, req_date),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    res = client.get("/forecast/demand")
+    assert res.status_code == 200
+    results = {r["item"]: r for r in res.json()["forecast_results"]}
+
+    blankets = results["Blankets"]
+    assert blankets["status"] == "forecast_available"
+    assert blankets["forecast_method"] == "random_forest"
+    assert blankets["model"] == "RandomForestRegressor"
+    assert blankets["history_days"] >= 21
+    assert blankets["days_with_requests"] >= 5
+    assert len(blankets["forecast"]) == 7
+    assert all(
+        isinstance(day["predicted_demand"], int) and day["predicted_demand"] >= 0
+        for day in blankets["forecast"]
+    )

@@ -408,7 +408,10 @@ function App() {
 
   const totalPredictedDemand = availableForecasts.reduce(
     (sum, result) =>
-      sum + Number(result.predicted_total_demand || 0),
+      sum +
+      Number(
+        result.total_predicted_demand ?? result.predicted_total_demand ?? 0
+      ),
     0
   );
 
@@ -471,13 +474,17 @@ function App() {
 
           <div className="flex gap-3 items-center">
             <button
+              type="button"
               onClick={async () => {
                 setRefreshing(true);
-                await loadData();
-                setRefreshing(false);
+                try {
+                  await loadData();
+                } finally {
+                  setRefreshing(false);
+                }
               }}
               disabled={refreshing}
-              className="flex items-center gap-2 p-2 rounded-lg text-slate-600 hover:bg-emerald-100 hover:text-emerald-700 disabled:opacity-50"
+              className="flex items-center gap-2 p-2 rounded-lg text-slate-600 cursor-pointer hover:bg-emerald-100 hover:text-emerald-700 active:scale-95 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <RefreshCw
                 size={20}
@@ -550,14 +557,15 @@ function App() {
                   </div>
 
                   <p className="text-sm text-slate-500 mt-2">
-                    Machine learning-based demand predictions for the next seven days.
+                    AI-powered demand forecasting using Random Forest and cold-start estimation.
                   </p>
                 </div>
 
                 <button
+                  type="button"
                   onClick={refreshForecast}
                   disabled={forecastLoading}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 text-sm font-semibold"
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-50 text-emerald-700 cursor-pointer hover:bg-emerald-100 active:scale-95 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold"
                 >
                   <RefreshCw
                     size={16}
@@ -683,9 +691,10 @@ function App() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={refreshAllocationRecommendations}
                   disabled={allocationLoading}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50 text-sm font-semibold"
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-50 text-blue-700 cursor-pointer hover:bg-blue-100 active:scale-95 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold"
                 >
                   <RefreshCw
                     size={16}
@@ -760,7 +769,7 @@ function App() {
                                 {recommendation.shelter}
                               </h4>
                               <p className="text-sm text-slate-500 mt-1">
-                                {recommendation.item} ? {recommendation.quantity} units
+                                {recommendation.item} · {recommendation.quantity} units
                               </p>
                             </div>
 
@@ -867,11 +876,14 @@ function App() {
 
                 <div className="bg-red-50 p-5 rounded-xl">
                   <p className="text-sm text-red-700">
-                    Critical Shortages
+                    Collection-Point Shortages
                   </p>
                   <h3 className="text-3xl font-bold text-red-800 mt-2">
                     {inventoryAlerts.critical_items}
                   </h3>
+                  <p className="text-xs text-red-600 mt-1">
+                    {inventoryAlerts.critical_items} collection-point stock shortages
+                  </p>
                 </div>
               </div>
 
@@ -1844,26 +1856,60 @@ function ForecastCard({ item, result }) {
   // Forecast available
   const forecast = result.forecast || [];
 
+  const isColdStart = result.forecast_method === "cold_start_baseline";
+  const totalDemand =
+    result.total_predicted_demand ?? result.predicted_total_demand ?? 0;
+
   const maximum = Math.max(
-    ...forecast.map((day) => day.predicted_quantity),
+    ...forecast.map(
+      (day) => day.predicted_demand ?? day.predicted_quantity ?? 0
+    ),
     1
   );
 
   return (
-    <div className="border border-emerald-100 rounded-xl p-5">
+    <div
+      className={`border rounded-xl p-5 ${
+        isColdStart
+          ? "border-blue-200 bg-blue-50/30"
+          : "border-emerald-200 bg-emerald-50/20"
+      }`}
+    >
       <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
         <div>
-          <h4 className="font-bold text-lg">{item}</h4>
+          <h4 className="font-bold text-lg text-slate-900">{item}</h4>
 
           <p className="text-xs text-slate-500 mt-1">
-            {result.model || "Machine learning model"}
+            {isColdStart
+              ? "Cold-Start Baseline Estimator (Not trained ML)"
+              : result.model || "RandomForestRegressor (Trained ML)"}
           </p>
         </div>
 
-        <span className="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-xs font-semibold">
-          Forecast available
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-semibold ${
+              isColdStart
+                ? "bg-blue-100 text-blue-800"
+                : "bg-emerald-100 text-emerald-800"
+            }`}
+          >
+            {isColdStart ? "Cold-Start Baseline" : "Random Forest (ML)"}
+          </span>
+
+          {result.confidence && (
+            <span className="bg-slate-100 text-slate-700 px-3 py-1 rounded-full text-xs font-semibold capitalize">
+              Confidence: {result.confidence}
+            </span>
+          )}
+        </div>
       </div>
+
+      {(result.explanation || result.message) && (
+        <div className="mb-4 p-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 leading-relaxed">
+          {result.explanation || result.message}
+        </div>
+      )}
 
       {/* Forecast metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
@@ -1873,10 +1919,10 @@ function ForecastCard({ item, result }) {
           </p>
 
           <p className="text-xl font-bold mt-1">
-            {result.predicted_total_demand}
+            {totalDemand}
           </p>
 
-          <p className="text-xs text-slate-400">Units</p>
+          <p className="text-xs text-slate-400">Units (7 days)</p>
         </div>
 
         <div className="bg-slate-50 rounded-lg p-3">
@@ -1924,8 +1970,8 @@ function ForecastCard({ item, result }) {
 
       <div className="space-y-3">
         {forecast.map((day) => {
-          const percentage =
-            (day.predicted_quantity / maximum) * 100;
+          const val = day.predicted_demand ?? day.predicted_quantity ?? 0;
+          const percentage = (val / maximum) * 100;
 
           return (
             <div
@@ -1943,7 +1989,9 @@ function ForecastCard({ item, result }) {
 
               <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-emerald-500 rounded-full transition-all"
+                  className={`h-full rounded-full transition-all ${
+                    isColdStart ? "bg-blue-500" : "bg-emerald-500"
+                  }`}
                   style={{
                     width: `${percentage}%`,
                   }}
@@ -1951,7 +1999,7 @@ function ForecastCard({ item, result }) {
               </div>
 
               <span className="text-sm font-bold text-right">
-                {day.predicted_quantity}
+                {val}
               </span>
             </div>
           );
