@@ -1,132 +1,216 @@
-﻿# ReliefNet AI - Winter Relief Network
+﻿# ReliefNet AI – Winter Relief Network
 
-**ReliefNet AI** is a disaster and winter-relief management platform that connects inventory, shelter requests, collection points, and volunteer deliveries through one operational dashboard.
+**ReliefNet AI** is an intelligent disaster and winter-relief management platform that connects relief inventory, shelter requests, collection points, and volunteer deliveries through a unified operational dashboard.
 
-Built with React, Vite, Python, FastAPI, SQLite, and Scikit-learn.
+It helps relief coordinators prioritize urgent requests, identify suitable collection points, manage deliveries, and explore demand forecasts using historical request data.
 
-## Problem
+**Built with:** React, Vite, Python, FastAPI, SQLite, Scikit-learn, and AWS SAM (local Lambda emulation).
 
-During severe winter weather and disasters, relief organizations can face:
-- Fragmented inventory visibility.
+## Problem Statement
+
+During severe winter conditions and disasters, relief organizations face several operational challenges:
+
+- Fragmented visibility into available relief inventory.
 - Delays in prioritizing urgent shelter requests.
-- Manual volunteer coordination and duplicate delivery claims.
-- Insufficient historical data for reliable demand forecasting.
+- Inefficient matching between shelters and collection points.
+- Manual volunteer and delivery coordination.
+- Difficulty anticipating future demand with limited historical information.
 
-## Solution
+## Our Solution
 
-ReliefNet AI provides:
-- Centralized inventory tracking for blankets, winter jackets, and sweaters.
-- Urgency-based shelter request prioritization.
-- Collection-point matching and stock allocation.
-- Volunteer delivery claim and completion workflows.
-- Experimental machine-learning demand forecasting.
+ReliefNet AI provides a centralized platform that connects shelters, inventory, collection points, and volunteers.
 
-## Features
+Its allocation intelligence evaluates pending requests based on urgency and stock availability, while its experimental forecasting module analyzes historical demand to support better planning.
 
-### Implemented
-- Inventory overview and collection-point stock tracking.
-- Low-stock and critical-stock alerts.
-- Collection-point creation and stock management.
-- Shelter request creation, editing, cancellation, and prioritization.
-- Inventory matching and atomic allocation.
-- Volunteer delivery claims with concurrency protection.
-- Delivery completion validation.
-- Experimental Random Forest demand forecasting.
-- Interactive Swagger API documentation.
+## Key Features
 
-### Planned
-- Authentication and role-based access control.
-- SMS and email notifications.
-- AWS cloud deployment.
+### 1. Inventory Management
+- Centralized inventory overview.
+- Multiple collection-point management.
+- Stock addition and tracking.
+- Low-stock and critical-shortage alerts.
+
+### 2. Intelligent Shelter Request Management
+- Create, update, and cancel shelter requests.
+- Categorize requests by urgency: Critical, High, Normal, and Low.
+- Automatically prioritize pending requests.
+- Match requests with collection points based on item availability.
+
+### 3. AI Allocation Intelligence
+- Python-based AWS Lambda recommendation engine.
+- Local Lambda execution through AWS SAM.
+- Priority-based request processing.
+- Stock availability and geographic-distance scoring when coordinates are available.
+- Stock-only scoring when location information is unavailable.
+- Simulated stock reservations prevent recommendations from repeatedly using the same available stock.
+- Recommendations do not modify actual inventory.
+
+### 4. Volunteer and Delivery Management
+- Volunteer registration through delivery claims.
+- Delivery claim and completion workflows.
+- Duplicate and concurrent claim protection.
+- Volunteer delivery statistics.
+
+### 5. AI Demand Forecasting
+- Random Forest regression-based demand forecasting.
+- Seven-day demand prediction.
+- Historical request analysis.
+- Forecast readiness indicators.
+- Requires at least 21 calendar days of history and 5 days containing requests per item.
+- Reports insufficient history rather than generating unsupported predictions.
 
 ## Technology Stack
 
 | Layer | Technology |
 |---|---|
 | Frontend | React, Vite |
+| Styling | Tailwind CSS |
 | Backend | Python, FastAPI |
 | Database | SQLite |
 | Machine Learning | Scikit-learn, Random Forest |
+| Serverless Recommendation Engine | AWS Lambda |
+| Local AWS Emulation | AWS SAM CLI |
+| API Integration | REST API |
 | API Documentation | Swagger / OpenAPI |
 | Testing | Pytest |
 
-## Architecture
+## System Architecture
 
 ```mermaid
 flowchart TD
     A[React + Vite Dashboard] -->|REST API| B[FastAPI Backend]
     B --> C[(SQLite Database)]
     B --> D[Random Forest Forecasting]
+    B -->|HTTP Request| E[AWS SAM Local API]
+    E --> F[Lambda Allocation Engine]
+    F -->|Recommendations| B
+    B -->|Dashboard Data| A
 ```
 
-## Run Locally
+**AWS implementation status:** The Lambda recommendation engine and API integration are implemented and tested locally using AWS SAM. Cloud deployment to AWS is not currently performed.
+
+## Project Setup
 
 ### Prerequisites
+
 - Python 3.13
 - Node.js and npm
+- Docker Desktop
+- AWS SAM CLI (for local allocation intelligence)
 
-### Backend
+### 1. Clone the repository
+
+```powershell
+git clone https://github.com/Devika-pingili/ReliefNet-AI.git
+cd ReliefNet-AI
+```
+
+### 2. Start the FastAPI backend
 
 ```powershell
 cd backend
+
 python -m venv venv
 .\venv\Scripts\Activate.ps1
+
 python -m pip install -r requirements.txt
+
 uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-API documentation: http://127.0.0.1:8000/docs
+API documentation:
 
-### Frontend
+http://127.0.0.1:8000/docs
+
+### 3. Start the AWS SAM local API
+
+Open another terminal from the project root.
+
+```powershell
+sam build --template-file .\aws\template.yaml
+
+sam local start-api --template-file .\aws\template.yaml --region ap-south-1 --host 127.0.0.1 --port 3001
+```
+
+The local Lambda recommendation endpoint is:
+
+`http://127.0.0.1:3001/recommendations`
+
+Keep this terminal running while using the allocation intelligence feature.
+
+### 4. Start the React frontend
 
 Open another terminal:
 
 ```powershell
 cd frontend
+
 npm install
 npm run dev
 ```
 
-Dashboard: http://localhost:5173
+Dashboard:
 
-## Run Tests
+http://localhost:5173
 
-From the backend directory with its virtual environment activated:
+## Run Automated Tests
+
+From the backend directory with the virtual environment activated:
 
 ```powershell
 python -m pytest -v
 ```
 
-The current automated test suite contains 25 tests.
+**Latest verification: 25 tests passed.**
+
+The test suite covers API endpoints, inventory management, shelter requests, allocation validation, delivery workflows, concurrent volunteer claims, and inventory statistics.
+
+## Production Build Verification
+
+From the frontend directory:
+
+```powershell
+npm run build
+```
+
+**Latest verification:** Vite production build completed successfully.
 
 ## Demo Workflow
 
-1. Inspect inventory and collection-point stock.
-2. Create a shelter request.
-3. Review request priority and matching collection points.
-4. Allocate available inventory.
-5. Claim the generated delivery as a volunteer.
-6. Complete the delivery.
-7. Verify updated inventory and volunteer statistics.
+1. Open the ReliefNet AI dashboard.
+2. Review inventory and collection-point availability.
+3. Create a shelter request.
+4. Inspect the urgency-based priority queue.
+5. Review AI allocation recommendations.
+6. Allocate available inventory through the operational workflow.
+7. Claim and complete a delivery as a volunteer.
+8. Review updated inventory and volunteer statistics.
+9. Explore the seven-day demand forecasting dashboard.
 
-## Known Limitations
+## Current Limitations
 
-- The current prototype does not implement authentication.
-- Forecasting requires at least 21 calendar days of history and 5 days containing requests per item. Otherwise, it reports insufficient history.
-- SQLite is currently used for local, single-node demonstration purposes.
-- AWS services have not yet been integrated or deployed.
+- Authentication and role-based access control are not implemented.
+- Forecasting requires sufficient historical request data.
+- SQLite is used for local demonstration and is not configured for distributed production workloads.
+- Lambda is currently executed locally through AWS SAM rather than deployed to AWS.
+- Geographic matching requires valid shelter and collection-point coordinates.
 
-## AWS Deployment - Future Architecture
+## Future Enhancements
 
-The following is a proposed architecture, not an implemented integration:
-
-- **AWS Amplify:** Frontend hosting.
-- **AWS Lambda + API Gateway:** Serverless backend option.
-- **Amazon RDS for PostgreSQL:** Managed production database.
-- **Amazon Cognito:** Authentication and role management.
+- AWS cloud deployment.
+- Amazon Cognito authentication and role-based access.
+- Amazon RDS for PostgreSQL.
+- AWS Amplify frontend hosting.
+- SMS and email notifications.
+- Expanded multilingual support for relief coordination.
+- Improved forecasting with larger real-world datasets.
 
 ## Project Status
 
-The local application has passed its current 25-test backend suite and a successful Vite production build.
+ReliefNet AI currently includes a working React frontend, FastAPI backend, SQLite database, machine-learning forecasting module, and locally emulated AWS Lambda allocation intelligence.
 
-AWS integration and cloud deployment remain future work.
+- Backend automated tests: **25/25 passed**
+- Frontend production build: **Successful**
+- Local AWS SAM Lambda integration: **Tested successfully**
+
+**ReliefNet AI – Connecting resources, volunteers, and communities when they need help most.**
