@@ -1,0 +1,25 @@
+﻿AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: ReliefNet AI read-only relief allocation recommendation engine
+
+Resources:
+  ReliefRecommendationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: reliefnet-allocation-intelligence
+      Runtime: python3.13
+      Handler: app.lambda_handler
+      CodeUri: src/
+      Timeout: 10
+      MemorySize: 128
+      Events:
+        RecommendationApi:
+          Type: Api
+          Properties:
+            Path: /recommendations
+            Method: post
+
+Outputs:
+  RecommendationApiUrl:
+    Description: Local or deployed recommendation API endpoint
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/recommendations"

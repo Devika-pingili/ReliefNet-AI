@@ -30,3 +30,6 @@ dist/
 .DS_Store
 Thumbs.db
 "@ | Set-Content .gitignore
+# AWS SAM generated files
+.aws-sam/
+

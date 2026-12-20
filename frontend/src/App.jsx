@@ -49,6 +49,12 @@ function App() {
   const [forecastError, setForecastError] = useState("");
   const [forecastLoading, setForecastLoading] = useState(false);
 
+  // AWS Lambda allocation intelligence state
+  const [allocationData, setAllocationData] = useState(null);
+  const [allocationLoading, setAllocationLoading] = useState(false);
+  const [allocationError, setAllocationError] = useState("");
+
+
   const [shelter, setShelter] = useState("");
   const [item, setItem] = useState("Blankets");
   const [quantity, setQuantity] = useState(10);
@@ -176,6 +182,24 @@ function App() {
       setForecastLoading(false);
     }
   }
+
+  async function refreshAllocationRecommendations() {
+    setAllocationLoading(true);
+    setAllocationError("");
+
+    try {
+      const data = await apiRequest("/aws/relief-recommendations");
+      setAllocationData(data);
+    } catch (error) {
+      setAllocationError(error.message);
+    } finally {
+      setAllocationLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    refreshAllocationRecommendations();
+  }, []);
 
   async function submitRequest(e) {
     e.preventDefault();
@@ -638,6 +662,173 @@ function App() {
                   </div>
                 </div>
               </div>
+            </section>
+
+            {/* AWS Lambda Allocation Intelligence */}
+            <section
+              id="ai-allocation-intelligence"
+              className="bg-white p-6 rounded-2xl shadow-sm mb-8"
+            >
+              <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <BrainCircuit className="text-blue-600" size={25} />
+                    <h3 className="text-xl font-bold">
+                      AI Allocation Intelligence
+                    </h3>
+                  </div>
+                  <p className="text-sm text-slate-500 mt-2">
+                    AWS Lambda-powered recommendations for priority-based relief allocation.
+                  </p>
+                </div>
+
+                <button
+                  onClick={refreshAllocationRecommendations}
+                  disabled={allocationLoading}
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50 text-sm font-semibold"
+                >
+                  <RefreshCw
+                    size={16}
+                    className={allocationLoading ? "animate-spin" : ""}
+                  />
+                  Refresh Recommendations
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+                <div className="bg-slate-50 rounded-xl p-4">
+                  <p className="text-sm text-slate-500">Pending Requests</p>
+                  <h3 className="text-2xl font-bold mt-2">
+                    {allocationData?.total_pending_requests ?? 0}
+                  </h3>
+                </div>
+
+                <div className="bg-emerald-50 rounded-xl p-4">
+                  <p className="text-sm text-emerald-700">Recommended</p>
+                  <h3 className="text-2xl font-bold text-emerald-800 mt-2">
+                    {allocationData?.recommended ?? 0}
+                  </h3>
+                </div>
+
+                <div className="bg-amber-50 rounded-xl p-4">
+                  <p className="text-sm text-amber-700">Insufficient Stock</p>
+                  <h3 className="text-2xl font-bold text-amber-800 mt-2">
+                    {allocationData?.insufficient_stock ?? 0}
+                  </h3>
+                </div>
+              </div>
+
+              {allocationError && (
+                <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm mb-5">
+                  <p className="font-semibold">
+                    Allocation intelligence unavailable
+                  </p>
+                  <p className="mt-1">{allocationError}</p>
+                  <p className="mt-2 text-xs">
+                    Check that FastAPI and the local SAM API are running.
+                  </p>
+                </div>
+              )}
+
+              {allocationLoading && (
+                <div className="p-6 text-center text-slate-500">
+                  <RefreshCw className="animate-spin mx-auto mb-2" />
+                  Analysing requests and collection-point inventory...
+                </div>
+              )}
+
+              {!allocationLoading && !allocationError && allocationData && (
+                <div className="space-y-4">
+                  {allocationData.recommendations?.length > 0 ? (
+                    allocationData.recommendations.map((recommendation) => {
+                      const point = recommendation.recommended_collection_point;
+                      const urgencyStyles = {
+                        Critical: "bg-red-100 text-red-800",
+                        High: "bg-orange-100 text-orange-800",
+                        Normal: "bg-blue-100 text-blue-800",
+                        Low: "bg-slate-100 text-slate-700",
+                      };
+
+                      return (
+                        <div
+                          key={recommendation.request_id}
+                          className="border border-slate-200 rounded-xl p-5"
+                        >
+                          <div className="flex flex-wrap justify-between items-start gap-3">
+                            <div>
+                              <h4 className="font-bold text-slate-800">
+                                {recommendation.shelter}
+                              </h4>
+                              <p className="text-sm text-slate-500 mt-1">
+                                {recommendation.item} ? {recommendation.quantity} units
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                                  urgencyStyles[recommendation.urgency] ||
+                                  "bg-slate-100 text-slate-700"
+                                }`}
+                              >
+                                {recommendation.urgency}
+                              </span>
+                              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                                {recommendation.status}
+                              </span>
+                            </div>
+                          </div>
+
+                          {point && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+                              <div className="bg-slate-50 rounded-lg p-3">
+                                <p className="text-xs text-slate-500">
+                                  Recommended Collection Point
+                                </p>
+                                <p className="font-semibold text-sm mt-1">
+                                  {point.name}
+                                </p>
+                              </div>
+
+                              <div className="bg-slate-50 rounded-lg p-3">
+                                <p className="text-xs text-slate-500">
+                                  Available Stock
+                                </p>
+                                <p className="font-semibold text-sm mt-1">
+                                  {point.available_stock} units
+                                </p>
+                              </div>
+
+                              <div className="bg-slate-50 rounded-lg p-3">
+                                <p className="text-xs text-slate-500">
+                                  Distance / Match Score
+                                </p>
+                                <p className="font-semibold text-sm mt-1">
+                                  {point.distance_km != null
+                                    ? `${point.distance_km} km`
+                                    : "Location unavailable"}
+                                  {" · "}
+                                  {point.match_score != null
+                                    ? `${(point.match_score * 100).toFixed(1)}% match`
+                                    : "N/A"}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="text-center p-6 bg-slate-50 rounded-xl text-slate-500 text-sm">
+                      No pending requests currently need allocation.
+                    </div>
+                  )}
+
+                  <p className="text-xs text-slate-400">
+                    Recommendations are advisory. Inventory is changed only when an authorised allocation is completed.
+                  </p>
+                </div>
+              )}
             </section>
 
             {/* Inventory Health */}
@@ -1522,6 +1713,7 @@ function App() {
 }
 
 // AI Forecast Card
+
 function ForecastCard({ item, result }) {
   if (!result) {
     return (
@@ -1535,11 +1727,30 @@ function ForecastCard({ item, result }) {
   }
 
   if (result.status !== "forecast_available") {
+    const minimumDays = result.minimum_history_days ?? 21;
+    const minimumRequestDays = 5;
+
+    const historyDays = result.history_days ?? 0;
+    const requestDays = result.days_with_requests ?? 0;
+
+    const historyProgress = Math.min(
+      (historyDays / minimumDays) * 100,
+      100
+    );
+
+    const requestProgress = Math.min(
+      (requestDays / minimumRequestDays) * 100,
+      100
+    );
+
     return (
       <div className="border border-amber-200 bg-amber-50 rounded-xl p-5">
         <div className="flex flex-wrap justify-between items-center gap-3">
           <div>
-            <h4 className="font-bold text-slate-800">{item}</h4>
+            <h4 className="font-bold text-slate-800">
+              {item}
+            </h4>
+
             <p className="text-xs text-amber-700 mt-1">
               Insufficient historical data
             </p>
@@ -1550,39 +1761,87 @@ function ForecastCard({ item, result }) {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 mt-4">
-          <div className="bg-white rounded-lg p-3">
-            <p className="text-xs text-slate-500">
-              Historical days
-            </p>
-            <p className="text-xl font-bold">
-              {result.history_days ?? 0}
+        {/* Forecast readiness progress */}
+        <div className="mt-5 space-y-5">
+
+          {/* Calendar history */}
+          <div>
+            <div className="flex justify-between items-center text-sm mb-2">
+              <span className="text-slate-600 font-medium">
+                Calendar history
+              </span>
+
+              <span className="font-bold text-slate-800">
+                {historyDays} / {minimumDays} days
+              </span>
+            </div>
+
+            <div className="w-full bg-amber-100 rounded-full h-2.5 overflow-hidden">
+              <div
+                className="bg-amber-500 h-2.5 rounded-full transition-all duration-500"
+                style={{
+                  width: `${historyProgress}%`,
+                }}
+              />
+            </div>
+
+            <p className="text-xs text-slate-500 mt-1">
+              Minimum {minimumDays} calendar days required
             </p>
           </div>
 
-          <div className="bg-white rounded-lg p-3">
-            <p className="text-xs text-slate-500">
-              Days with requests
-            </p>
-            <p className="text-xl font-bold">
-              {result.days_with_requests ?? 0}
+          {/* Days containing requests */}
+          <div>
+            <div className="flex justify-between items-center text-sm mb-2">
+              <span className="text-slate-600 font-medium">
+                Days containing requests
+              </span>
+
+              <span className="font-bold text-slate-800">
+                {requestDays} / {minimumRequestDays} days
+              </span>
+            </div>
+
+            <div className="w-full bg-amber-100 rounded-full h-2.5 overflow-hidden">
+              <div
+                className="bg-amber-500 h-2.5 rounded-full transition-all duration-500"
+                style={{
+                  width: `${requestProgress}%`,
+                }}
+              />
+            </div>
+
+            <p className="text-xs text-slate-500 mt-1">
+              Minimum {minimumRequestDays} days with requests required
             </p>
           </div>
         </div>
 
-        <p className="text-sm text-amber-800 mt-4 leading-relaxed">
-          {result.message ||
-            "More historical request data is required before a forecast can be generated."}
-        </p>
+        {/* Explanation */}
+        <div className="mt-5 p-4 bg-white rounded-lg border border-amber-100">
+          <p className="text-sm text-amber-800 leading-relaxed">
+            {result.message ||
+              "More historical request data is required before a forecast can be generated."}
+          </p>
+        </div>
 
-        <p className="text-xs text-slate-500 mt-2">
-          Minimum history required:{" "}
-          {result.minimum_history_days ?? 21} calendar days.
-        </p>
+        <div className="flex items-start gap-2 mt-4">
+          <AlertCircle
+            size={15}
+            className="text-amber-700 shrink-0 mt-0.5"
+          />
+
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Forecasting becomes available only after both historical
+            data requirements are satisfied. Predictions are not
+            generated using insufficient training data.
+          </p>
+        </div>
       </div>
     );
   }
 
+  // Forecast available
   const forecast = result.forecast || [];
 
   const maximum = Math.max(
@@ -1606,14 +1865,17 @@ function ForecastCard({ item, result }) {
         </span>
       </div>
 
+      {/* Forecast metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
         <div className="bg-slate-50 rounded-lg p-3">
           <p className="text-xs text-slate-500">
             Predicted demand
           </p>
+
           <p className="text-xl font-bold mt-1">
             {result.predicted_total_demand}
           </p>
+
           <p className="text-xs text-slate-400">Units</p>
         </div>
 
@@ -1621,9 +1883,11 @@ function ForecastCard({ item, result }) {
           <p className="text-xs text-slate-500">
             History
           </p>
+
           <p className="text-xl font-bold mt-1">
             {result.history_days}
           </p>
+
           <p className="text-xs text-slate-400">Days</p>
         </div>
 
@@ -1631,19 +1895,25 @@ function ForecastCard({ item, result }) {
           <p className="text-xs text-slate-500">
             Active days
           </p>
+
           <p className="text-xl font-bold mt-1">
             {result.days_with_requests}
           </p>
-          <p className="text-xs text-slate-400">With requests</p>
+
+          <p className="text-xs text-slate-400">
+            With requests
+          </p>
         </div>
 
         <div className="bg-slate-50 rounded-lg p-3">
           <p className="text-xs text-slate-500">
             MAE
           </p>
+
           <p className="text-xl font-bold mt-1">
             {result.evaluation?.mean_absolute_error ?? "N/A"}
           </p>
+
           <p className="text-xs text-slate-400">Units</p>
         </div>
       </div>
@@ -1663,13 +1933,12 @@ function ForecastCard({ item, result }) {
               className="grid grid-cols-[90px_1fr_45px] items-center gap-3"
             >
               <span className="text-xs text-slate-500">
-                {new Date(`${day.date}T00:00:00`).toLocaleDateString(
-                  "en-IN",
-                  {
-                    day: "2-digit",
-                    month: "short",
-                  }
-                )}
+                {new Date(
+                  `${day.date}T00:00:00`
+                ).toLocaleDateString("en-IN", {
+                  day: "2-digit",
+                  month: "short",
+                })}
               </span>
 
               <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
@@ -1702,6 +1971,7 @@ function ForecastCard({ item, result }) {
     </div>
   );
 }
+
 
 function StatCard({ title, value, icon }) {
   return (

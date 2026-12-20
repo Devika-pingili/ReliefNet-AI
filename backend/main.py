@@ -1566,3 +1566,84 @@ def forecast_demand():
         "message": "Demand forecasting analysis completed",
         "forecast_results": results
     }
+
+
+# ==================================================
+# AWS LAMBDA RELIEF RECOMMENDATIONS
+# ==================================================
+
+@app.get("/aws/relief-recommendations")
+def aws_relief_recommendations():
+
+    import json
+    from urllib.request import Request, urlopen
+    from urllib.error import HTTPError, URLError
+
+    conn = get_connection()
+
+    try:
+        requests = [
+            dict(row) for row in conn.execute("""
+                SELECT * FROM shelter_requests
+                WHERE status = 'Pending'
+            """).fetchall()
+        ]
+
+        points = [
+            dict(row) for row in conn.execute("""
+                SELECT * FROM collection_points
+                ORDER BY id
+            """).fetchall()
+        ]
+
+        stock_rows = conn.execute("""
+            SELECT collection_point_id, item, quantity
+            FROM inventory
+        """).fetchall()
+
+    finally:
+        conn.close()
+
+    inventory_by_point = {
+        point["id"]: {item: 0 for item in VALID_ITEMS}
+        for point in points
+    }
+
+    for row in stock_rows:
+        inventory_by_point[row["collection_point_id"]][row["item"]] = row["quantity"]
+
+    for point in points:
+        point["inventory"] = inventory_by_point[point["id"]]
+
+    payload = {
+        "requests": requests,
+        "collection_points": points
+    }
+
+    lambda_url = os.environ.get(
+        "RELIEFNET_LAMBDA_URL",
+        "http://127.0.0.1:3001/recommendations"
+    )
+
+    req = Request(
+        lambda_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+
+    try:
+        with urlopen(req, timeout=20) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    except HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Lambda returned HTTP {exc.code}"
+        )
+
+    except URLError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not connect to local Lambda: {exc.reason}"
+        )

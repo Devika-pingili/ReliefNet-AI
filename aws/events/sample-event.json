@@ -1,0 +1,52 @@
+{
+  "requests": [
+    {
+      "id": 101,
+      "shelter": "Hope Shelter",
+      "item": "Blankets",
+      "quantity": 100,
+      "urgency": "Critical",
+      "latitude": 17.385,
+      "longitude": 78.486,
+      "status": "Pending",
+      "created_at": "2026-12-20T10:00:00Z"
+    },
+    {
+      "id": 102,
+      "shelter": "Community Shelter",
+      "item": "Winter Jackets",
+      "quantity": 50,
+      "urgency": "High",
+      "latitude": 17.40,
+      "longitude": 78.49,
+      "status": "Pending",
+      "created_at": "2026-12-20T10:05:00Z"
+    }
+  ],
+  "collection_points": [
+    {
+      "id": 1,
+      "name": "Central Collection Point",
+      "location": "Hyderabad, Telangana",
+      "latitude": 17.385,
+      "longitude": 78.486,
+      "inventory": {
+        "Blankets": 850,
+        "Winter Jackets": 320,
+        "Sweaters": 180
+      }
+    },
+    {
+      "id": 2,
+      "name": "North Relief Center",
+      "location": "Hyderabad, Telangana",
+      "latitude": 17.45,
+      "longitude": 78.50,
+      "inventory": {
+        "Blankets": 100,
+        "Winter Jackets": 40,
+        "Sweaters": 75
+      }
+    }
+  ]
+}
